@@ -1,0 +1,117 @@
+// C4ISSE public site: Loi 25 (sign-up consent, rights, retention), FR/EN/ES language choice, offer from the notes.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { NextRequest } from 'next/server';
+import { GET as langGET } from '@/app/api/site/lang/route';
+import { GET as deskGET, PATCH as deskPATCH, POST as privacyPOST } from '@/app/api/site/privacy/route';
+import { POST as signupPOST } from '@/app/api/site/signup/route';
+import { getStore } from '@/lib/core/store';
+import { tierFeatures } from '@/lib/domain';
+import { browserLang, languageDestination, newCustomerOffer, PRIVACY_REQUESTS, privacyRequest, purgeSiteData, resetRateLimits, SIGNUPS, SITE, signup, tierFeaturesEs } from '@/lib/domain/site';
+import { fakeClover } from './helpers';
+
+const ADMIN = 'admin-token-for-tests-0123456789';
+beforeEach(() => { fakeClover(); resetRateLimits(); process.env.ADMIN_TOKEN = ADMIN; });
+afterEach(() => { vi.unstubAllGlobals(); delete process.env.ADMIN_TOKEN; });
+
+const jsonReq = (url: string, body: unknown, method = 'POST', headers: Record<string, string> = {}) =>
+  new Request(`https://c4isse.example${url}`, { method, headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+
+describe('new-customer offer (never an invented amount)', () => {
+  it('uses only config/site.json: no discount amount in the notes → the 30-day trial from the notes', () => {
+    expect(SITE.newCustomerOffer.discountCad).toBeNull();
+    expect(SITE.newCustomerOffer.discountPercent).toBeNull();
+    expect(newCustomerOffer('fr')).toMatchObject({ kind: 'trial', title: '30 jours d’essai gratuit' });
+    expect(newCustomerOffer('es').title).toBe('30 días de prueba gratis');
+  });
+  it('shows a discount only when one is configured, and a plain sign-up when nothing is', () => {
+    expect(newCustomerOffer('en', { discountCad: 25, discountPercent: null, freeTrialDays: 30 })).toMatchObject({ kind: 'discount' });
+    expect(newCustomerOffer('fr', { discountCad: null, discountPercent: null, freeTrialDays: null })).toMatchObject({ kind: 'none', title: 'Restez informé' });
+  });
+});
+
+describe('sign-up (explicit consent)', () => {
+  it('needs a valid email and a ticked consent box; same email = one record', async () => {
+    expect(await signup({ email: 'bad', consent: true, lang: 'fr' })).toEqual({ ok: false, error: 'email' });
+    expect(await signup({ email: 'a@b.ca', consent: 'on', lang: 'fr' })).toEqual({ ok: false, error: 'consent' });
+    expect(await signup({ email: 'Ana@Resto.ca', consent: true, lang: 'es' })).toEqual({ ok: true, already: false });
+    expect(await signup({ email: 'ana@resto.ca', consent: true, lang: 'fr' })).toEqual({ ok: true, already: true });
+    const all = await getStore().list<any>(SIGNUPS, { merchantId: '_site' });
+    expect(all).toHaveLength(1);
+    expect(all[0].data).toMatchObject({ email: 'ana@resto.ca', lang: 'es', purpose: expect.stringContaining('C4ISSE') });
+  });
+  it('the route refuses robots and floods', async () => {
+    expect((await signupPOST(jsonReq('/api/site/signup', { email: 'x@y.ca', consent: true, website: 'spam' }))).status).toBe(200);
+    expect(await getStore().list(SIGNUPS, { merchantId: '_site' })).toHaveLength(0);
+    for (let i = 0; i < 8; i++) await signupPOST(jsonReq('/api/site/signup', { email: `p${i}@y.ca`, consent: true }));
+    expect((await signupPOST(jsonReq('/api/site/signup', { email: 'z@y.ca', consent: true }))).status).toBe(429);
+  });
+});
+
+describe('Loi 25 rights', () => {
+  it('withdrawal removes the sign-up at once; other requests get a 30-day deadline', async () => {
+    await signup({ email: 'ana@resto.ca', consent: true, lang: 'fr' });
+    const w = await privacyRequest({ kind: 'withdrawal', email: 'ana@resto.ca' });
+    expect(w).toMatchObject({ ok: true, request: { status: 'done', note: 'Inscription retirée immédiatement.' } });
+    expect(await getStore().list(SIGNUPS, { merchantId: '_site' })).toHaveLength(0);
+    const now = new Date('2026-12-08T12:00:00Z');
+    const a = await privacyRequest({ kind: 'access', email: 'ana@resto.ca' }, now);
+    expect(a.ok && a.request.dueBy).toBe('2027-01-07T12:00:00.000Z');
+    expect(await privacyRequest({ kind: 'nope', email: 'ana@resto.ca' })).toMatchObject({ ok: false });
+  });
+  it('the desk is for the privacy officer only (ADMIN_TOKEN); requests can be closed', async () => {
+    const res = await privacyPOST(jsonReq('/api/site/privacy', { kind: 'access', email: 'ana@resto.ca' }));
+    const { reference } = await res.json();
+    expect((await deskGET(new Request('https://c4isse.example/api/site/privacy'))).status).toBe(401);
+    const auth = { authorization: `Bearer ${ADMIN}` };
+    const desk = await (await deskGET(new Request('https://c4isse.example/api/site/privacy', { headers: auth }))).json();
+    expect(desk).toMatchObject({ officer: 'Pierre Lévesque', open: [{ reference, kind: 'access' }] });
+    expect((await deskPATCH(jsonReq('/api/site/privacy', { reference, note: 'Envoyé' }, 'PATCH', auth))).status).toBe(200);
+    const after = await (await deskGET(new Request('https://c4isse.example/api/site/privacy', { headers: auth }))).json();
+    expect(after.open).toHaveLength(0);
+  });
+  it('retention: old sign-ups and requests are removed by the cron tick', async () => {
+    await getStore().put(SIGNUPS, 'old', '_site', { email: 'o@x.ca' }, '2024-01-01T00:00:00.000Z');
+    await getStore().put(PRIVACY_REQUESTS, 'L25-OLD', '_site', { reference: 'L25-OLD' }, '2024-01-01T00:00:00.000Z');
+    await signup({ email: 'new@x.ca', consent: true, lang: 'fr' });
+    expect(await purgeSiteData(Date.parse('2026-12-08T00:00:00Z'))).toEqual({ signups: 1, requests: 1 });
+    expect(await getStore().list(SIGNUPS, { merchantId: '_site' })).toHaveLength(1);
+  });
+});
+
+describe('language choice FR / EN / ES', () => {
+  it('browser language is the default; Spanish twins of the public pages', () => {
+    expect(browserLang('es-MX,es;q=0.9')).toBe('es');
+    expect(browserLang('en-CA')).toBe('en');
+    expect(browserLang(undefined)).toBe('fr');
+    expect(languageDestination('es', '/')).toBe('/es');
+    expect(languageDestination('es', '/legal/confidentialite')).toBe('/es/privacidad');
+    expect(languageDestination('fr', '/es')).toBe('/');
+    expect(languageDestination('en', '/es/privacidad')).toBe('/legal/privacy');
+    expect(languageDestination('es', '/app/register')).toBe('/app/register');
+  });
+  it('remembers the choice, stays on this site', async () => {
+    const res = await langGET(new NextRequest('http://0.0.0.0:3000/api/site/lang?lang=es&back=%2F'));
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toBe('/es');
+    expect(res.headers.get('set-cookie')).toContain('site_lang=es');
+    const fr = await langGET(new NextRequest('http://0.0.0.0:3000/api/site/lang?lang=fr&back=https%3A%2F%2Fevil.example'));
+    expect(fr.headers.get('location')).toBe('/');
+    expect(fr.headers.get('set-cookie')).toContain('lang=fr');
+  });
+  it('Spanish plan features match the French list one for one', () => {
+    for (const k of ['base', 'premium', 'vip'] as const) expect(tierFeaturesEs[k]).toHaveLength(tierFeatures[k]?.length ?? 0);
+  });
+});
+
+describe('legal texts', () => {
+  it('privacy policy FR/EN/ES name the privacy officer; terms FR/EN exist', () => {
+    for (const f of ['politique-confidentialite.md', 'privacy-policy.md', 'politica-privacidad.md']) {
+      const md = fs.readFileSync(path.join(process.cwd(), 'docs', 'legal', f), 'utf8');
+      expect(md).toContain('Pierre Lévesque');
+      expect(md).toMatch(/30/);
+    }
+    for (const f of ['conditions-utilisation.md', 'terms.md']) expect(fs.existsSync(path.join(process.cwd(), 'docs', 'legal', f))).toBe(true);
+  });
+});

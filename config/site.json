@@ -1,0 +1,24 @@
+{
+  "_note": "Réglages du site public de C4ISSE (pas des secrets). Chaque valeur vient des notes du projet : ne jamais inventer un montant. Signé : Taktak, 2026-12-08.",
+  "newCustomerOffer": {
+    "discountCad": null,
+    "discountPercent": null,
+    "freeTrialDays": 30,
+    "source": "Drive « 2026-10-30 02-48 — Clover C4ISSE — fiche brouillon complétée » : essai gratuit 30 jours sur tous les paliers payants (portail Clover). Aucun montant de rabais nouveau client dans les notes au 2026-12-08 : discountCad / discountPercent restent vides jusqu'à ce que Matt en fixe un."
+  },
+  "support": {
+    "email": "takatak.ca@gmail.com",
+    "phone": "+1 450-999-4999",
+    "web": "https://takatak.ca",
+    "source": "Support canonique de la fiche Clover (Drive, 2026-10-30)."
+  },
+  "privacyOfficer": {
+    "name": "Pierre Lévesque",
+    "email": "takatak.ca@gmail.com",
+    "source": "Responsable nommé par Matt le 2026-12-06 (directive Loi 25, journal Drive du 2026-12-07). Adresse dédiée du responsable : à confirmer ; en attendant, le courriel de soutien avec l'objet « Vie privée »."
+  },
+  "retention": {
+    "signupMonths": 24,
+    "privacyRequestMonths": 24
+  }
+}

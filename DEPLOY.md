@@ -98,3 +98,45 @@ Voir `README.md` › « État du code ».
    journal d'activité de plus de 180 jours.
 5. Vérifier après déploiement : ouvrir l'app depuis Clover → le menu de gauche, Compte → Profil (votre nom et votre rôle
    « confirmé »), Compte → Actions autorisées, TAKATAK Suite (les apps installées s'affichent « Installée »).
+
+## 7. Finalisation du 2026-12-09 — Loi 25, site public, caisse Premium/VIP (Taktak)
+
+État vérifié le 2026-12-09 (preuves : `docs/notes/2026-12-09-finalisation-loi25.md`).
+
+**Bloquants — gestes du propriétaire (aucun agent n'y a accès) :**
+
+1. **DNS** : `c4isse.on2go.ca` ne résout pas (NXDOMAIN, relevé dns.google). Créer l'enregistrement vers le serveur
+   Coolify (zone `on2go.ca`, serveurs ns1.mysecurecloudhost.com).
+2. **Coolify** : créer l'application C4ISSE (dépôt `takatakca/c4isse`, branche `main`, Dockerfile) avec PostgreSQL
+   (jamais MongoDB). Variables (noms seulement) : `DATABASE_URL`, `SESSION_SECRET`, `TOKEN_ENCRYPTION_KEY`,
+   `ADMIN_TOKEN` (24+ caractères), `APP_BASE_URL=https://c4isse.on2go.ca`, `CLOVER_APP_ID`, `CLOVER_CLIENT_ID`,
+   `CLOVER_CLIENT_SECRET`, `CLOVER_WEBHOOK_AUTH`, `CLOVER_API_BASE` ; facultatif `FOODHUB_URL`,
+   `FOODHUB_SUITE_SECRET`, `SUPPORT_URL`. Tâche planifiée : `curl -H "Authorization: Bearer $ADMIN_TOKEN"
+   https://c4isse.on2go.ca/api/cron` toutes les 15 minutes (elle applique aussi la conservation Loi 25).
+3. **Clover** : la fiche C4ISSE a été soumise le 2026-11-10 (courriels Clover, journal Drive du 2026-12-08) ; aucun
+   avis de Clover depuis. Le portail n'a pas été revérifié (2FA). Quand Clover rend sa décision : URL du site,
+   webhook `https://c4isse.on2go.ca/api/clover/webhook`, liens légaux `https://c4isse.on2go.ca/legal/confidentialite`
+   et `/legal/privacy` (les pages existent maintenant), permission Customers R/W (déjà demandée) pour la recherche
+   client Premium.
+4. **Frais de service** (Premium) : le commerçant règle son frais de service dans Clover (Configuration → Frais de
+   service) ; sans réglage, la vente passe et la réponse le signale (`warnings`).
+
+**À valider par Matt / Pierre Lévesque (aucune valeur inventée) :**
+
+- Offre nouveau client : `config/site.json` → `newCustomerOffer`. Les notes donnent l'essai gratuit de 30 jours
+  (portail Clover, 2026-10-30) et **aucun montant de rabais** ; le pop-up affiche donc l'essai. Pour un rabais :
+  remplir `discountCad` ou `discountPercent`, rien d'autre à changer.
+- Adresse dédiée du responsable (Pierre Lévesque) : en attendant, le courriel de soutien avec l'objet « Vie privée ».
+- Durées de conservation des inscriptions et des demandes (24 mois, `config/site.json` → `retention`).
+- Lieu d'hébergement du serveur Coolify, à ajouter à la politique s'il est hors Québec.
+- Courriels : aucun envoi automatique n'est branché. Si un avis au responsable est voulu, ce sera **SMTP seulement**
+  (jamais Resend), avec les variables SMTP posées par Matt.
+
+**Sécurité (à décider) :** `npm audit` signale `next@16.4.2` (sévérité modérée, 7 avis GHSA) ; le correctif est
+`next@16.5.1`, hors de la plage actuelle. Les dépendances sont les mêmes dans les 9 apps de la suite : la mise à jour
+se fait dans les 9 dépôts à la fois, sur le oui de Matt.
+
+**Bureau Loi 25 du responsable** (après mise en ligne) :
+`curl -H "Authorization: Bearer $ADMIN_TOKEN" https://c4isse.on2go.ca/api/site/privacy` (demandes ouvertes et nombre
+d'inscriptions) · fermer une demande : `PATCH` `{ "reference": "L25-…", "note": "…" }` · effacer toutes les données
+d'un commerçant après une demande vérifiée : `PATCH` `{ "purgeMerchant": "<identifiant Clover>" }`.
