@@ -1,6 +1,6 @@
 # DEPLOY — C4ISSE by TAKATAK (`VDV7XAH5TPB78`)
 
-État : brouillon au portail développeur, scaffold de code déposé dans ce dépôt le 2026-10-28. Voici exactement ce qui reste, pour la vague portail (aucun secret ici — noms de variables seulement).
+Clover a accusé réception de C4ISSE le 10 novembre 2026. La décision et la mise en ligne restent à vérifier. Les sections 1 à 4 conservent la liste de contrôle historique.
 
 ## 1. Developer Dashboard (portail développeur Clover, compte 9KJ25ATT15TTW)
 
@@ -24,7 +24,7 @@
 
 ## 4. Soumission
 
-- [ ] Soumettre pour révision seulement quand la fiche, les plans et les tests ci-dessus sont verts.
+- [x] Soumission reçue par Clover le 10 novembre 2026. Attendre la décision avant toute action au portail.
 
 ## 5. Mise en ligne de l’app (Coolify) — ajouté 2026-10-28
 
@@ -115,7 +115,7 @@ Voir `README.md` › « État du code ».
    https://c4isse.on2go.ca/api/cron` toutes les 15 minutes (elle applique aussi la conservation Loi 25).
 3. **Clover** : la fiche C4ISSE a été soumise le 2026-11-10 (courriels Clover, journal Drive du 2026-12-08) ; aucun
    avis de Clover depuis. Le portail n'a pas été revérifié (2FA). Quand Clover rend sa décision : URL du site,
-   webhook `https://c4isse.on2go.ca/api/clover/webhook`, liens légaux `https://c4isse.on2go.ca/legal/confidentialite`
+   webhook `https://c4isse.on2go.ca/api/clover/webhooks`, liens légaux `https://c4isse.on2go.ca/legal/confidentialite`
    et `/legal/privacy` (les pages existent maintenant), permission Customers R/W (déjà demandée) pour la recherche
    client Premium.
 4. **Frais de service** (Premium) : le commerçant règle son frais de service dans Clover (Configuration → Frais de

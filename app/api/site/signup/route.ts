@@ -9,7 +9,7 @@ export async function POST(req: Request) {
   if (rateLimited(req, 'signup')) return fail('Too many attempts. Try again in a few minutes.', 429);
   const b = await readJson(req);
   if (!b) return fail('JSON body required');
-  if (typeof b.website === 'string' && b.website.trim()) return ok({ already: false });
+  if (typeof b.website === 'string' && b.website.trim()) return ok();
   const r = await signup({ email: b.email, consent: b.consent, lang: b.lang, consentText: b.consentText, source: b.source });
-  return r.ok ? ok({ already: r.already }) : fail(r.error, 422);
+  return r.ok ? ok() : fail(r.error, 422);
 }

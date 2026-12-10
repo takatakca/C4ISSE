@@ -1,3 +1,4 @@
+import { readOnlyMerchants } from '@/lib/app';
 import { adminAuthorized } from '@/lib/core/admin';
 import { fail, ok, readJson } from '@/lib/core/http';
 import { getStore } from '@/lib/core/store';
@@ -15,7 +16,7 @@ export async function POST(req: Request) {
   if (!b) return fail('JSON body required');
   if (typeof b.website === 'string' && b.website.trim()) return ok({ reference: null });
   const r = await privacyRequest({ kind: b.kind, email: b.email, message: b.message, lang: b.lang });
-  return r.ok ? ok({ reference: r.request.reference, dueBy: r.request.dueBy, status: r.request.status, note: r.request.note }) : fail(r.error, 422);
+  return r.ok ? ok({ reference: r.request.reference, dueBy: r.request.dueBy, status: r.request.status }) : fail(r.error, 422);
 }
 
 export async function GET(req: Request) {
@@ -31,6 +32,7 @@ export async function PATCH(req: Request) {
   if (typeof b.purgeMerchant === 'string') {
     const mid = b.purgeMerchant.trim();
     if (!/^[A-Z0-9]{8,20}$/.test(mid)) return fail('Unknown merchant id');
+    if (readOnlyMerchants().has(mid)) return fail('Read-only merchant', 403);
     await getStore().purgeMerchant(mid);
     return ok({ purged: mid });
   }

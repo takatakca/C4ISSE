@@ -5,16 +5,14 @@ import { EsTop } from '@/components/EsTop';
 import { PrivacyForm } from '@/components/PrivacyForm';
 import { Top } from '@/components/Top';
 import { APP } from '@/lib/app';
-import { langFrom } from '@/lib/core/i18n';
-import { ANSWER_DAYS, SITE, siteLang, tr } from '@/lib/domain/site';
+import { ANSWER_DAYS, preferredLanguage, SITE, tr } from '@/lib/domain/site';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: `Vie privée (Loi 25) — ${APP.name}` };
 
 export default async function VieePrivee() {
   const c = await cookies();
-  const kit = langFrom(c.get('lang')?.value, (await headers()).get('accept-language'));
-  const lang = siteLang(c.get('site_lang')?.value) === 'es' ? 'es' : kit;
+  const lang = preferredLanguage(c.get('site_lang')?.value, c.get('lang')?.value, (await headers()).get('accept-language'));
   const t = (fr: string, en: string, es: string) => tr(lang, fr, en, es);
   const policy = lang === 'es' ? '/es/privacidad' : lang === 'en' ? '/legal/privacy' : '/legal/confidentialite';
   return (

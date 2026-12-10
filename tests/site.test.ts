@@ -8,7 +8,7 @@ import { GET as deskGET, PATCH as deskPATCH, POST as privacyPOST } from '@/app/a
 import { POST as signupPOST } from '@/app/api/site/signup/route';
 import { getStore } from '@/lib/core/store';
 import { tierFeatures } from '@/lib/domain';
-import { browserLang, languageDestination, newCustomerOffer, PRIVACY_REQUESTS, privacyRequest, purgeSiteData, resetRateLimits, SIGNUPS, SITE, signup, tierFeaturesEs } from '@/lib/domain/site';
+import { browserLang, languageDestination, newCustomerOffer, preferredLanguage, PRIVACY_REQUESTS, privacyRequest, purgeSiteData, resetRateLimits, SIGNUPS, SITE, signup, tierFeaturesEs } from '@/lib/domain/site';
 import { fakeClover } from './helpers';
 
 const ADMIN = 'admin-token-for-tests-0123456789';
@@ -113,5 +113,34 @@ describe('legal texts', () => {
       expect(md).toMatch(/30/);
     }
     for (const f of ['conditions-utilisation.md', 'terms.md']) expect(fs.existsSync(path.join(process.cwd(), 'docs', 'legal', f))).toBe(true);
+  });
+});
+
+describe('public site regressions', () => {
+  it('uses a stored preference before the browser language, including legacy choices', () => {
+    expect(preferredLanguage('es', 'fr', 'en-CA')).toBe('es');
+    expect(preferredLanguage(undefined, 'en', 'es-MX')).toBe('en');
+    expect(preferredLanguage(undefined, undefined, 'es-MX')).toBe('es');
+  });
+
+  it('returns a uniform public acknowledgement while recording consent and withdrawal', async () => {
+    const enroll = () => signupPOST(jsonReq('/api/site/signup', { email: 'test@example.org', consent: true }));
+    expect(await (await enroll()).json()).toEqual({ ok: true });
+    expect(await (await enroll()).json()).toEqual({ ok: true });
+    const withdrawal = await privacyPOST(jsonReq('/api/site/privacy', { kind: 'withdrawal', email: 'test@example.org' }));
+    expect(Object.keys(await withdrawal.json()).sort()).toEqual(['dueBy', 'ok', 'reference', 'status']);
+    expect(await getStore().list(SIGNUPS)).toHaveLength(0);
+  });
+
+  it('preserves read-only merchant data during administrative privacy requests', async () => {
+    vi.stubEnv('NEVER_WRITE_MERCHANTS', 'READONLY123');
+    try {
+      await getStore().put('register', 'doc', 'READONLY123', { count: 1 });
+      const res = await deskPATCH(jsonReq('/api/site/privacy', { purgeMerchant: 'READONLY123' }, 'PATCH', { authorization: `Bearer ${ADMIN}` }));
+      expect(res.status).toBe(403);
+      expect(await getStore().get('register', 'doc')).not.toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

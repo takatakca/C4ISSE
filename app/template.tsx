@@ -6,7 +6,7 @@ import { SiteChrome } from '@/components/SiteChrome';
 import { APP } from '@/lib/app';
 import { langFrom } from '@/lib/core/i18n';
 import { sessionCookieName } from '@/lib/core/session';
-import { newCustomerOffer, SITE, siteLang } from '@/lib/domain/site';
+import { newCustomerOffer, preferredLanguage, SITE } from '@/lib/domain/site';
 import { appMarketUrl } from '@/lib/suite-catalog';
 
 export default async function Template({ children }: { children: React.ReactNode }) {
@@ -17,7 +17,7 @@ export default async function Template({ children }: { children: React.ReactNode
   return (
     <>
       {children}
-      <SiteChrome kitLang={kitLang} chosen={siteLang(c.get('site_lang')?.value)} signedIn={!!c.get(sessionCookieName())?.value}
+      <SiteChrome kitLang={kitLang} chosen={preferredLanguage(c.get('site_lang')?.value, c.get('lang')?.value, h.get('accept-language'))} signedIn={!!c.get(sessionCookieName())?.value}
         offers={offers} support={{ email: SITE.support.email, phone: SITE.support.phone, web: SITE.support.web }}
         installUrl={appMarketUrl(APP.cloverAppId)} />
     </>

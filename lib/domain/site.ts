@@ -13,6 +13,19 @@ import { getStore } from '../core/store';
 
 export type SiteLang = 'fr' | 'en' | 'es';
 export const SITE_LANGS: SiteLang[] = ['fr', 'en', 'es'];
+export const siteLang = (v: unknown): SiteLang | null => (v === 'fr' || v === 'en' || v === 'es' ? v : null);
+/** Browser language → fr / en / es (French when nothing matches: Québec first). */
+export function browserLang(acceptLanguage: string | null | undefined): SiteLang {
+  const first = String(acceptLanguage ?? '').trim().toLowerCase();
+  if (/^es\b/.test(first)) return 'es';
+  if (/^en\b/.test(first)) return 'en';
+  return 'fr';
+}
+
+export function preferredLanguage(chosen: string | undefined, legacy: string | undefined, accept: string | null): SiteLang {
+  return siteLang(chosen) ?? siteLang(legacy) ?? browserLang(accept);
+}
+
 export const SITE = site;
 export const SITE_SCOPE = '_site';
 export const SIGNUPS = 'site_signups';
@@ -21,16 +34,7 @@ export const PRIVACY_KINDS = ['access', 'rectification', 'deletion', 'withdrawal
 export type PrivacyKind = (typeof PRIVACY_KINDS)[number];
 export const ANSWER_DAYS = 30;
 
-export const siteLang = (v: unknown): SiteLang | null => (v === 'fr' || v === 'en' || v === 'es' ? v : null);
 export const tr = (lang: SiteLang, fr: string, en: string, es: string) => (lang === 'es' ? es : lang === 'en' ? en : fr);
-
-/** Browser language → fr / en / es (French when nothing matches: Québec first). */
-export function browserLang(acceptLanguage: string | null | undefined): SiteLang {
-  const first = String(acceptLanguage ?? '').trim().toLowerCase();
-  if (/^es\b/.test(first)) return 'es';
-  if (/^en\b/.test(first)) return 'en';
-  return 'fr';
-}
 
 export interface Offer { title: string; body: string; kind: 'discount' | 'trial' | 'none' }
 

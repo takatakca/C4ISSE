@@ -2,7 +2,7 @@
 
 **App ID Clover (production) :** `VDV7XAH5TPB78`
 **Développeur :** TAKATAK (compte développeur Clover 9KJ25ATT15TTW)
-**État au portail :** brouillon (draft) — rien de soumis.
+**État au portail :** soumission reçue par Clover le 10 novembre 2026. Approbation à confirmer.
 **Dépôt :** takatakca/C4ISSE
 
 ## Ce que fait l'app

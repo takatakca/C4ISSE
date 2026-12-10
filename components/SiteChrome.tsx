@@ -32,11 +32,6 @@ export function SiteChrome({ kitLang, chosen, signedIn, offers, support, install
   const [popup, setPopup] = useState(false);
   const [help, setHelp] = useState(false);
 
-  // Browser language as the default: a Spanish browser lands on /es the first time (no choice made yet).
-  useEffect(() => {
-    if (path === '/' && !chosen && !cookie('lang') && /^es\b/i.test(navigator.language || '')) window.location.replace('/es');
-  }, [path, chosen]);
-
   useEffect(() => { setConsent(cookie('c4_consent')); }, []);
 
   useEffect(() => {
