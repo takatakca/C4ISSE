@@ -2,7 +2,7 @@
 
 **App ID Clover (production) :** `VDV7XAH5TPB78`
 **Développeur :** TAKATAK (compte développeur Clover 9KJ25ATT15TTW)
-**État au portail :** brouillon (draft) — rien de soumis.
+**État au portail :** soumission reçue par Clover le 10 novembre 2026. Approbation à confirmer.
 **Dépôt :** takatakca/C4ISSE
 
 ## Ce que fait l'app
@@ -61,11 +61,25 @@ Application Next.js 16 qui fonctionne (tests verts, build OK). Mise en ligne : `
 - Rapport du jour depuis les paiements Clover : modes de paiement, comptant, pourboires, taxes, remboursements (Base)
 - Tiroir-caisse : fonds, attendu calculé depuis le comptant Clover, compté, écart (VIP)
 - Module caisse-photo (Picture Register) : photo par article (Premium)
+- **Ajouté le 2026-12-09 (Taktak)** — client retrouvé par son téléphone dans Clover ou ajouté au comptoir
+  (`GET/POST /api/register/customers`, Premium) · rabais en $ ou en % et frais de service Clover du commerçant sur la
+  vente (`POST /api/register/orders` avec `discount`, `serviceCharge`, `customerId`, Premium) · **NIP gérant** (VIP) :
+  au-delà de la limite de rabais du commerçant, la vente demande le NIP ; chaque vérification au journal ; 5 erreurs =
+  blocage 15 min ; NIP haché, jamais gardé en clair (`/api/register/manager`, écran Caisse › NIP gérant).
+- **Site public — directives du 2026-12-06 et Loi 25 (2026-12-09, Taktak)** : choix FR · EN · ES toujours visible
+  (bas à gauche, langue du navigateur par défaut, choix mémorisé ; l'essentiel en espagnol : `/es`, `/es/privacidad`) ·
+  avis de témoins (essentiels seulement, aucun suivi) · pop-up d'inscription avec l'offre **des notes** seulement
+  (`config/site.json` : essai gratuit 30 jours ; aucun montant de rabais dans les notes, donc aucun affiché) · bulle
+  d'aide discrète en bas à droite · politique de confidentialité FR/EN/ES et conditions FR/EN (`docs/legal/`),
+  responsable **Pierre Lévesque** · droits Loi 25 qui fonctionnent (`/vie-privee` → `/api/site/privacy` : accès,
+  rectification, suppression, retrait immédiat ; réponse en 30 jours ; bureau du responsable avec `ADMIN_TOKEN`) ·
+  conservation appliquée par `/api/cron` (24 mois). Détail : `docs/notes/2026-12-09-finalisation-loi25.md`.
 
 **Ce qui reste :**
 - **L'application Android de comptoir** (SDK Clover, connecteurs, Payments API, tiroir, impression) : elle appelle
   les API ci-dessus avec une clé d'appareil. À bâtir dans Android Studio (hors de ce conteneur).
-- Recherche client par téléphone, rabais/frais (Premium), contrôle gérant NIP (VIP).
+- ~~Recherche client par téléphone, rabais/frais (Premium), contrôle gérant NIP (VIP)~~ — fait le 2026-12-09 (voir plus haut).
+- Mise en ligne LIVE : gestes du propriétaire (`DEPLOY.md` § 7).
 
 **Développer :** `npm install` · `npm run dev` · `npm run typecheck` · `npm test` · `npm run build`. Règles pour
 les agents : `AGENTS.md` ; journal : `WORKLOG.md`.

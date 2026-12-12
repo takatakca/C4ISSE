@@ -1,8 +1,8 @@
 # Coolify / any Docker host. Build: docker build -t app . · Run: docker run -p 3000:3000 --env-file .env app
 FROM node:22-alpine AS deps
 WORKDIR /app
-COPY package.json package-lock.json* ./
-RUN npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+COPY package.json package-lock.json .npmrc ./
+RUN npm ci --no-audit --no-fund
 
 FROM node:22-alpine AS build
 WORKDIR /app
