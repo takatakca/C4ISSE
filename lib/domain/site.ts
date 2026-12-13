@@ -120,14 +120,49 @@ export async function privacyRequest(input: { kind: unknown; email: unknown; mes
 /** Operator view (ADMIN_TOKEN): open requests first, and how many sign-ups (never the list unless asked). */
 export async function privacyDesk(opts: { withSignups?: boolean } = {}) {
   const store = getStore();
-  const requests = (await store.list<PrivacyRequest>(PRIVACY_REQUESTS, { merchantId: SITE_SCOPE, limit: 500 })).map((d) => d.data);
-  const signups = (await store.list<Signup>(SIGNUPS, { merchantId: SITE_SCOPE, limit: 10_000 })).map((d) => d.data);
+  const counts = await store.merchantCounts(SITE_SCOPE);
+  const signupCount = counts[SIGNUPS] ?? 0;
+  const requestCount = counts[PRIVACY_REQUESTS] ?? 0;
+  const limit = 10_000; // Maximum page supported by the shared PostgreSQL store.
+  const open: PrivacyRequest[] = [];
+  const done: PrivacyRequest[] = [];
+  let seen = 0, openCount = 0;
+  let until: string | undefined;
+
+  // A recent block of completed requests must not hide an earlier deadline.
+  // Read newest first, keeping only the 50 latest closures and 500 earliest deadlines.
+  while (seen < requestCount) {
+    const page = await store.list<PrivacyRequest>(PRIVACY_REQUESTS, { merchantId: SITE_SCOPE, until, limit });
+    if (!page.length) break;
+    const last = page[page.length - 1].at;
+    const more = page.length === limit && seen + page.length < requestCount;
+    // 'until' is exclusive. Keep a timestamp group together on the next page
+    // unless it already fills a whole page. Flag any unobservable rows below.
+    const deferTies = more && page[0].at !== last;
+    for (const row of page) {
+      if (deferTies && row.at === last) break;
+      seen++;
+      if (row.data.status === 'done') {
+        if (done.length < 50) done.push(row.data);
+      } else {
+        openCount++;
+        open.push(row.data);
+      }
+    }
+    open.sort((a, b) => a.dueBy.localeCompare(b.dueBy) || a.reference.localeCompare(b.reference));
+    if (open.length > 500) open.length = 500;
+    if (!more) break;
+    until = deferTies ? new Date(Date.parse(last) + 1).toISOString() : last;
+  }
+  const signups = opts.withSignups
+    ? (await store.list<Signup>(SIGNUPS, { merchantId: SITE_SCOPE, limit })).map(d => d.data)
+    : undefined;
   return {
     officer: SITE.privacyOfficer.name,
-    open: requests.filter((r) => r.status !== 'done').sort((a, b) => a.dueBy.localeCompare(b.dueBy)),
-    done: requests.filter((r) => r.status === 'done').slice(0, 50),
-    signupCount: signups.length,
-    ...(opts.withSignups ? { signups } : {}),
+    open, done, signupCount,
+    ...(seen !== requestCount ? { requestsIncomplete: true } : {}),
+    ...(openCount > open.length ? { openCount, openTruncated: true } : {}),
+    ...(signups ? { signups, ...(signupCount > signups.length ? { signupsTruncated: true } : {}) } : {}),
   };
 }
 

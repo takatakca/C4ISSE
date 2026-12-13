@@ -140,6 +140,8 @@ se fait dans les 9 dépôts à la fois, sur le oui de Matt.
 d'inscriptions) · fermer une demande : `PATCH` `{ "reference": "L25-…", "note": "…" }` · effacer toutes les données
 d'un commerçant après une demande vérifiée : `PATCH` `{ "purgeMerchant": "<identifiant Clover>" }`.
 
+Le bureau affiche d’abord les 500 demandes ouvertes dont l’échéance est la plus proche et les 50 dernières demandes traitées, classées par date de réception. Si `openTruncated` vaut `true`, `openCount` indique combien de demandes ouvertes ont été lues. Traiter les premières et consulter de nouveau la file. Si `requestsIncomplete` vaut `true`, refaire la lecture et vérifier le décompte en base avant de conclure que la file est vide. Le compteur `signupCount` porte sur toutes les inscriptions. La liste nominative reste sur demande explicite et se limite à 10 000 entrées. Le champ `signupsTruncated` signale une liste partielle.
+
 ## 8. Liste de mise en production du 12 décembre 2026
 
 Le 12 décembre, Google Public DNS (A, AAAA, CNAME) et Cloudflare (A) ont répondu NXDOMAIN pour `c4isse.on2go.ca`. Les huit pages et la route de santé ont renvoyé HTTP 503 via le proxy. L’application publique reste à vérifier. Cocher chaque étape avec la date, la version et une preuve dépourvue de données personnelles et de valeurs secrètes.

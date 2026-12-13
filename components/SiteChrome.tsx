@@ -71,7 +71,7 @@ export function SiteChrome({ kitLang, chosen, signedIn, offers, support, install
   }, [isPublicHome, signedIn, consent]);
 
   const closeSignup = useCallback((done: boolean) => {
-    store.set(done ? 'c4_signup' : 'c4_signup_dismissed', done ? 'done' : String(Date.now()));
+    if (!done) store.set('c4_signup_dismissed', String(Date.now()));
     setPopup(false);
   }, []);
   const choose = (v: 'all' | 'essential') => {
@@ -134,6 +134,8 @@ export function SiteChrome({ kitLang, chosen, signedIn, offers, support, install
 function SignupPopup({ lang, offer, installUrl, policy, onClose }: { lang: L; offer: Offer; installUrl: string; policy: string; onClose: (done: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // A ref also guards two submit events dispatched before React renders.
+  const submitting = useRef(false);
   const email = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const consentText = T(lang,
@@ -164,8 +166,16 @@ function SignupPopup({ lang, offer, installUrl, policy, onClose }: { lang: L; of
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
     };
   }, [onClose]);
+  useEffect(() => {
+    if (!msg?.ok) return;
+    const timer = window.setTimeout(() => onClose(true), 1800);
+    return () => window.clearTimeout(timer);
+  }, [msg, onClose]);
+
   async function send(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
     const fd = new FormData(e.currentTarget);
     setBusy(true);
     setMsg(null);
@@ -176,14 +186,17 @@ function SignupPopup({ lang, offer, installUrl, policy, onClose }: { lang: L; of
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.ok) {
+        // Persist the receipt before a reload, navigation or early dismissal.
+        store.set('c4_signup', 'done');
         setMsg({ ok: true, text: T(lang, 'Merci ! Vous êtes inscrit.', 'Thank you! You are signed up.', '¡Gracias! Está inscrito.') });
-        window.setTimeout(() => onClose(true), 1800);
+        return;
       } else {
         setMsg({ ok: false, text: json.error === 'consent' ? T(lang, 'Cochez la case de consentement.', 'Tick the consent box.', 'Marque la casilla de consentimiento.') : json.error === 'email' ? T(lang, 'Courriel invalide.', 'Invalid email.', 'Correo no válido.') : T(lang, 'Réessayez dans un instant.', 'Try again in a moment.', 'Inténtelo de nuevo en un momento.') });
       }
     } catch {
       setMsg({ ok: false, text: T(lang, 'Réessayez dans un instant.', 'Try again in a moment.', 'Inténtelo de nuevo en un momento.') });
     } finally { setBusy(false); }
+    submitting.current = false;
   }
   return (
     <div className={s.scrim} onClick={(e) => { if (e.target === e.currentTarget) onClose(false); }}>
@@ -202,7 +215,7 @@ function SignupPopup({ lang, offer, installUrl, policy, onClose }: { lang: L; of
             <a href={policy}>{T(lang, 'Politique de confidentialité', 'Privacy policy', 'Política de privacidad')}</a>
           </p>
           <div className={s.row}>
-            <button type="submit" disabled={busy}>{busy ? '…' : T(lang, 'Je m’inscris', 'Sign me up', 'Inscribirme')}</button>
+            <button type="submit" disabled={busy || msg?.ok}>{busy ? '…' : T(lang, 'Je m’inscris', 'Sign me up', 'Inscribirme')}</button>
             <a className="btn ghost" href={installUrl} target="_blank" rel="noopener noreferrer">{T(lang, 'Installer depuis Clover', 'Install from Clover', 'Instalar desde Clover')}</a>
           </div>
           {msg && <p className={msg.ok ? s.ok : s.err} role="status">{msg.text}</p>}
