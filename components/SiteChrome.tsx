@@ -6,8 +6,8 @@
 //  - sign-up pop-up with the new-customer offer from the notes (config/site.json), public pages only, never shown
 //    again after a sign-up, and never to a signed-in merchant;
 //  - discreet help bubble, bottom right, never over the page's buttons (a spacer keeps the end of every page clear).
-import { usePathname } from 'next/navigation';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import s from './SiteChrome.module.css';
 
 type L = 'fr' | 'en' | 'es';
@@ -20,11 +20,38 @@ const store = {
 };
 const DISMISS_DAYS = 30;
 
+// Keep the server and initial client links identical. Enrich both the header and
+// floating selector after hydration. The fragment stays outside the HTTP request.
+function useLanguageLinks(path: string) {
+  const search = useSearchParams();
+  useEffect(() => {
+    function syncLinks() {
+      const links = document.querySelectorAll<HTMLAnchorElement>(
+        'a[hreflang][href^="/api/site/lang?"], a[hreflang][href^="/api/session/lang?"]',
+      );
+      for (const link of links) {
+        const url = new URL(link.href);
+        if (url.searchParams.get('back')?.split(/[?#]/)[0] !== path) continue;
+        url.searchParams.set('back', path + window.location.search);
+        link.setAttribute('href', url.pathname + url.search + window.location.hash);
+      }
+    }
+    syncLinks();
+    window.addEventListener('hashchange', syncLinks);
+    window.addEventListener('popstate', syncLinks);
+    return () => {
+      window.removeEventListener('hashchange', syncLinks);
+      window.removeEventListener('popstate', syncLinks);
+    };
+  }, [path, search]);
+}
+
 export function SiteChrome({ kitLang, chosen, signedIn, offers, support, installUrl }: {
   kitLang: 'fr' | 'en'; chosen: L | null; signedIn: boolean;
   offers: Record<L, Offer>; support: { email: string; phone: string; web: string }; installUrl: string;
 }) {
   const path = usePathname() || '/';
+  useLanguageLinks(path);
   const lang: L = path === '/es' || path.startsWith('/es/') ? 'es' : chosen === 'es' && path === '/vie-privee' ? 'es' : kitLang;
   const isPublicHome = path === '/' || path === '/es';
   const inDashboard = path.startsWith('/app');
@@ -43,7 +70,10 @@ export function SiteChrome({ kitLang, chosen, signedIn, offers, support, install
     return () => window.clearTimeout(t);
   }, [isPublicHome, signedIn, consent]);
 
-  const back = typeof window === 'undefined' ? path : `${path}${window.location.search}`;
+  const closeSignup = useCallback((done: boolean) => {
+    store.set(done ? 'c4_signup' : 'c4_signup_dismissed', done ? 'done' : String(Date.now()));
+    setPopup(false);
+  }, []);
   const choose = (v: 'all' | 'essential') => {
     document.cookie = `c4_consent=${v}; Path=/; SameSite=Lax; Max-Age=${365 * 86400}`;
     setConsent(v);
@@ -57,7 +87,7 @@ export function SiteChrome({ kitLang, chosen, signedIn, offers, support, install
 
       <nav className={s.langs} aria-label={T(lang, 'Langue', 'Language', 'Idioma')}>
         {(['fr', 'en', 'es'] as const).map((l) => (
-          <a key={l} href={`/api/site/lang?lang=${l}&back=${encodeURIComponent(back)}`} hrefLang={l} lang={l}
+          <a key={l} href={`/api/site/lang?lang=${l}&back=${encodeURIComponent(path)}`} hrefLang={l} lang={l}
             className={l === lang ? s.langOn : s.lang} aria-current={l === lang ? 'true' : undefined}
             title={l === 'fr' ? 'Français' : l === 'en' ? 'English' : 'Español'}>{l.toUpperCase()}</a>
         ))}
@@ -79,10 +109,7 @@ export function SiteChrome({ kitLang, chosen, signedIn, offers, support, install
         </section>
       )}
 
-      {popup && <SignupPopup lang={lang} offer={offers[lang]} installUrl={installUrl} policy={policy} onClose={(done) => {
-        store.set(done ? 'c4_signup' : 'c4_signup_dismissed', done ? 'done' : String(Date.now()));
-        setPopup(false);
-      }} />}
+      {popup && <SignupPopup lang={lang} offer={offers[lang]} installUrl={installUrl} policy={policy} onClose={closeSignup} />}
 
       <div className={s.help}>
         {help && (
@@ -108,15 +135,34 @@ function SignupPopup({ lang, offer, installUrl, policy, onClose }: { lang: L; of
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const email = useRef<HTMLInputElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
   const consentText = T(lang,
     'J’accepte que GROUPE TAKATAK INC. m’écrive au sujet de C4ISSE et de l’offre de nouveau client. Je peux retirer mon consentement en tout temps.',
     'I agree that GROUPE TAKATAK INC. may write to me about C4ISSE and the new-customer offer. I can withdraw my consent at any time.',
     'Acepto que GROUPE TAKATAK INC. me escriba sobre C4ISSE y la oferta para nuevos clientes. Puedo retirar mi consentimiento en cualquier momento.');
   useEffect(() => {
+    const previous = document.activeElement;
     email.current?.focus();
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(false); };
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') { onClose(false); return; }
+      if (e.key !== 'Tab' || !dialog.current) return;
+      const controls = dialog.current.querySelectorAll<HTMLElement>(
+        'button:enabled, input:enabled:not([tabindex="-1"]), a[href]',
+      );
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (!first || !last) return;
+      const active = document.activeElement;
+      if (!dialog.current.contains(active) || active === (e.shiftKey ? first : last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+    };
   }, [onClose]);
   async function send(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -141,7 +187,7 @@ function SignupPopup({ lang, offer, installUrl, policy, onClose }: { lang: L; of
   }
   return (
     <div className={s.scrim} onClick={(e) => { if (e.target === e.currentTarget) onClose(false); }}>
-      <div className={s.popup} role="dialog" aria-modal="true" aria-labelledby="c4-signup-title">
+      <div ref={dialog} lang={lang} className={s.popup} role="dialog" aria-modal="true" aria-labelledby="c4-signup-title">
         <button type="button" className={s.close} aria-label={T(lang, 'Fermer', 'Close', 'Cerrar')} onClick={() => onClose(false)}>×</button>
         <p className={s.kicker}>C4ISSE by TAKATAK</p>
         <h2 id="c4-signup-title">{offer.title}</h2>

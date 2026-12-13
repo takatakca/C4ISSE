@@ -178,23 +178,18 @@ export function safeReturnPath(value: string): string {
   } catch { return '/'; }
 }
 
-const isSpanishPage = (p: string) => p === '/es' || p.startsWith('/es/') || p.startsWith('/es?');
+const translations: Partial<Record<SiteLang, string>>[] = [
+  { fr: '/', en: '/', es: '/es' },
+  { fr: '/legal/confidentialite', en: '/legal/privacy', es: '/es/privacidad' },
+  { fr: '/legal/conditions', en: '/legal/terms' },
+];
 
 /** Where the chosen language sends the visitor: the Spanish twin of a public page, or back where they were. */
-export function languageDestination(lang: 'fr' | 'en' | 'es', back: string): string {
+export function languageDestination(lang: SiteLang, back: string): string {
   const path = back.split(/[?#]/)[0];
-  if (lang === 'es') {
-    if (path === '/') return '/es';
-    if (path === '/legal/confidentialite' || path === '/legal/privacy') return '/es/privacidad';
-    if (path === '/vie-privee') return back;
-    return isSpanishPage(path) || path.startsWith('/app') ? back : '/es';
-  }
-  if (path === '/es') return '/';
-  if (path === '/es/privacidad') return lang === 'en' ? '/legal/privacy' : '/legal/confidentialite';
-  if (path === '/legal/confidentialite' && lang === 'en') return '/legal/privacy';
-  if (path === '/legal/privacy' && lang === 'fr') return '/legal/confidentialite';
-  if (path === '/legal/conditions' && lang === 'en') return '/legal/terms';
-  if (path === '/legal/terms' && lang === 'fr') return '/legal/conditions';
+  const pages = translations.find(group => Object.values(group).includes(path));
+  if (pages?.[lang]) return pages[lang] + back.slice(path.length);
+  if (lang === 'es' && path !== '/vie-privee' && !path.startsWith('/es/') && !path.startsWith('/app')) return '/es';
   return back;
 }
 
