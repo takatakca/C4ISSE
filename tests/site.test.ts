@@ -8,7 +8,7 @@ import { GET as deskGET, PATCH as deskPATCH, POST as privacyPOST } from '@/app/a
 import { POST as signupPOST } from '@/app/api/site/signup/route';
 import { getStore } from '@/lib/core/store';
 import { tierFeatures } from '@/lib/domain';
-import { browserLang, languageDestination, newCustomerOffer, preferredLanguage, PRIVACY_REQUESTS, privacyRequest, purgeSiteData, resetRateLimits, SIGNUPS, SITE, signup, tierFeaturesEs } from '@/lib/domain/site';
+import { browserLang, languageDestination, newCustomerOffer, preferredLanguage, PRIVACY_REQUESTS, privacyDesk, privacyRequest, purgeSiteData, resetRateLimits, SIGNUPS, SITE, signup, tierFeaturesEs } from '@/lib/domain/site';
 import { fakeClover } from './helpers';
 
 const ADMIN = 'admin-token-for-tests-0123456789';
@@ -142,5 +142,66 @@ describe('public site regressions', () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe('privacy desk completeness', () => {
+  const at = (n: number) => new Date(Date.UTC(2026, 0, 1) + n).toISOString();
+  const putRequest = (id: string, time: string, status: 'received' | 'done', dueBy = time) =>
+    getStore().put(PRIVACY_REQUESTS, id, '_site', { reference: id, status, dueBy }, time);
+
+  it('counts signups without fetching addresses unless explicitly requested', async () => {
+    const store = getStore();
+    await store.put(SIGNUPS, 'a', '_site', { email: 'a@example.invalid' });
+    await store.put(SIGNUPS, 'other', 'other', { email: 'other@example.invalid' });
+    const list = vi.spyOn(store, 'list');
+    try {
+      const desk = await privacyDesk();
+      expect(desk.signupCount).toBe(1);
+      expect(desk).not.toHaveProperty('signups');
+      expect(list.mock.calls.some(([name]) => name === SIGNUPS)).toBe(false);
+    } finally { list.mockRestore(); }
+  });
+
+  it('distinguishes a bounded export from the total number of signups', async () => {
+    for (let i = 0; i < 10_001; i++) await getStore().put(SIGNUPS, String(i), '_site', {}, at(i));
+    const desk = await privacyDesk({ withSignups: true });
+    expect(desk).toMatchObject({ signupCount: 10_001, signupsTruncated: true });
+    expect(desk.signups).toHaveLength(10_000);
+  });
+
+  it('keeps an older open request visible behind 500 completed requests', async () => {
+    await putRequest('pending', at(0), 'received');
+    for (let i = 1; i <= 500; i++) await putRequest(String(i), at(i), 'done');
+    const desk = await privacyDesk();
+    expect(desk.open.map(r => r.reference)).toEqual(['pending']);
+    expect(desk.done).toHaveLength(50);
+    expect(desk.done[0].reference).toBe('500');
+  });
+
+  it('scans older pages without skipping equal timestamps or repeating records', async () => {
+    await putRequest('older', at(0), 'received', at(5));
+    await putRequest('tie one', at(1), 'received', at(4));
+    await putRequest('tie two', at(1), 'received', at(3));
+    for (let i = 2; i <= 10_000; i++) await putRequest(String(i), at(i), 'done');
+    const desk = await privacyDesk();
+    expect(desk.open.map(r => r.reference)).toEqual(['tie two', 'tie one', 'older']);
+    expect(desk).not.toHaveProperty('requestsIncomplete');
+  });
+
+  it('prioritizes the earliest deadlines before limiting the open list', async () => {
+    for (let i = 0; i < 501; i++) await putRequest(String(i), at(i), 'received');
+    const desk = await privacyDesk();
+    expect(desk.open).toHaveLength(500);
+    expect(desk.open[0].reference).toBe('0');
+    expect(desk).toMatchObject({ openCount: 501, openTruncated: true });
+  });
+
+  it('reports incompleteness if a single timestamp exceeds the store limit', async () => {
+    for (let i = 0; i < 10_001; i++) await putRequest(String(i), at(1), 'done');
+    await putRequest('older', at(0), 'received');
+    const desk = await privacyDesk();
+    expect(desk).toMatchObject({ requestsIncomplete: true });
+    expect(desk.open.map(r => r.reference)).toEqual(['older']);
   });
 });
