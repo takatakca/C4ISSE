@@ -3,17 +3,19 @@ import { money, pick } from '@/lib/core/i18n';
 import type { PageCtx } from '@/lib/core/page';
 import { getStore } from '@/lib/core/store';
 import { localDate } from '@/lib/core/time';
+import { managerPinStatus } from '@/lib/domain/checkout';
 import { dayReport, DRAWERS, openDrawer, photoMap, type Drawer } from '@/lib/domain/register';
 import { ApiForm } from './ApiForm';
 import { DeviceKeys } from './DeviceKeys';
 import { Badge, Banner, Card, Empty, Stat } from './ui';
 
-// C4ISSE screens (lib/domain `sections`): today's report, cash drawer (VIP), Picture Register (Premium), the Clover
-// menu, register devices. Plan and role are checked before (components/SectionPage.tsx) and again by each API.
+// C4ISSE screens (lib/domain `sections`): today's report, cash drawer (VIP), manager PIN (VIP), Picture Register
+// (Premium), the Clover menu, register devices. Plan and role are checked before (components/SectionPage.tsx) and again by each API.
 export async function Panel({ ctx, section }: { ctx: PageCtx; section: string; query?: Record<string, string> }) {
   switch (section) {
     case '': return <Today ctx={ctx} />;
     case 'drawer': return <DrawerScreen ctx={ctx} />;
+    case 'manager': return <ManagerScreen ctx={ctx} />;
     case 'photos': return <Photos ctx={ctx} />;
     case 'menu': return <MenuScreen ctx={ctx} />;
     case 'devices': return <DeviceKeys merchantId={ctx.merchantId!} lang={ctx.lang} kind="register" title={pick(ctx.lang, 'Appareils de caisse', 'Register devices')}
@@ -72,6 +74,39 @@ async function DrawerScreen({ ctx }: { ctx: PageCtx }) {
               <td className="right">{(d.varianceCents ?? 0) === 0 ? <Badge tone="ok">{money(0, lang)}</Badge> : <Badge tone={Math.abs(d.varianceCents ?? 0) > 500 ? 'stop' : 'warn'}>{money(d.varianceCents ?? 0, lang)}</Badge>}</td></tr>)}</tbody></table></div>
         )}
       </Card>
+    </>
+  );
+}
+
+async function ManagerScreen({ ctx }: { ctx: PageCtx }) {
+  const { lang, merchantId } = ctx;
+  const st = await managerPinStatus(merchantId!);
+  const can = ctx.can('register.manager_pin');
+  const time = (iso: string | null) => (iso ? new Date(iso).toLocaleString(lang === 'en' ? 'en-CA' : 'fr-CA') : '—');
+  return (
+    <>
+      <Card title={pick(lang, 'NIP gérant', 'Manager PIN')} icon="lock"
+        right={st.set ? <Badge tone="ok">{pick(lang, 'Actif', 'On')}</Badge> : <Badge>{pick(lang, 'Aucun', 'None')}</Badge>}
+        sub={st.set ? `${pick(lang, 'Rabais au-delà de', 'Discounts above')} ${st.discountLimitPct} % · ${pick(lang, 'modifié le', 'changed')} ${time(st.updatedAt)}` : undefined}>
+        <p className="muted">{pick(lang,
+          'Au-delà de cette limite, un rabais fait à la caisse demande le NIP gérant. Chaque vérification est au journal d’activité ; 5 erreurs bloquent le NIP 15 minutes. Le NIP n’est jamais gardé en clair.',
+          'Above this limit, a discount at the register needs the manager PIN. Every check is in the activity log; 5 wrong PINs lock it for 15 minutes. The PIN is never stored in clear.')}</p>
+        {st.lockedUntil && Date.parse(st.lockedUntil) > Date.now() && <Banner tone="warn">{pick(lang, 'Bloqué jusqu’à', 'Locked until')} {time(st.lockedUntil)}</Banner>}
+        {!can ? <p className="muted">{pick(lang, 'Seul le propriétaire ou un administrateur peut changer le NIP.', 'Only the owner or an admin can change the PIN.')}</p> : (
+          <ApiForm action="/api/register/manager" method="PUT" lang={lang} submit={st.set ? pick(lang, 'Changer le NIP', 'Change the PIN') : pick(lang, 'Créer le NIP', 'Create the PIN')}
+            fields={[
+              { name: 'pin', label: pick(lang, 'NIP (4 à 8 chiffres)', 'PIN (4 to 8 digits)'), type: 'tel', required: true },
+              { name: 'discountLimitPct', label: pick(lang, 'Rabais permis sans NIP (%)', 'Discount allowed without PIN (%)'), type: 'number', required: true, defaultValue: String(st.discountLimitPct ?? 10) },
+            ]}
+            result={pick(lang, 'NIP enregistré : rabais au-delà de {discountLimitPct} %.', 'PIN saved: discounts above {discountLimitPct}%.')} />
+        )}
+      </Card>
+      {can && st.set && (
+        <Card title={pick(lang, 'Retirer le NIP', 'Remove the PIN')} icon="lock">
+          <ApiForm action="/api/register/manager" method="DELETE" fields={[]} lang={lang} tone="ghost" submit={pick(lang, 'Retirer le NIP gérant', 'Remove the manager PIN')}
+            confirm={pick(lang, 'Retirer le NIP ? Les rabais ne demanderont plus d’approbation.', 'Remove the PIN? Discounts will no longer need approval.')} />
+        </Card>
+      )}
     </>
   );
 }
