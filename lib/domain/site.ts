@@ -154,13 +154,15 @@ export async function privacyDesk(opts: { withSignups?: boolean } = {}) {
     if (!more) break;
     until = deferTies ? new Date(Date.parse(last) + 1).toISOString() : last;
   }
+  // Detect changes even when the first count was zero or exactly one full page.
+  const finalRequestCount = (await store.merchantCounts(SITE_SCOPE))[PRIVACY_REQUESTS] ?? 0;
   const signups = opts.withSignups
     ? (await store.list<Signup>(SIGNUPS, { merchantId: SITE_SCOPE, limit })).map(d => d.data)
     : undefined;
   return {
     officer: SITE.privacyOfficer.name,
     open, done, signupCount,
-    ...(seen !== requestCount ? { requestsIncomplete: true } : {}),
+    ...(seen !== requestCount || finalRequestCount !== requestCount ? { requestsIncomplete: true } : {}),
     ...(openCount > open.length ? { openCount, openTruncated: true } : {}),
     ...(signups ? { signups, ...(signupCount > signups.length ? { signupsTruncated: true } : {}) } : {}),
   };

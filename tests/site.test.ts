@@ -197,6 +197,23 @@ describe('privacy desk completeness', () => {
     expect(desk).toMatchObject({ openCount: 501, openTruncated: true });
   });
 
+  it.each([0, 10_000])('flags an insertion after counting %i requests', async (count) => {
+    const store = getStore();
+    for (let i = 0; i < count; i++) await putRequest(String(i), at(i), i ? 'done' : 'received');
+    const counts = store.merchantCounts.bind(store);
+    const spy = vi.spyOn(store, 'merchantCounts').mockImplementationOnce(async scope => {
+      const initial = await counts(scope);
+      await putRequest('arrived-during-read', at(count), 'done');
+      return initial;
+    });
+    try {
+      expect(await privacyDesk()).toMatchObject({ requestsIncomplete: true });
+      const refreshed = await privacyDesk();
+      expect(refreshed).not.toHaveProperty('requestsIncomplete');
+      expect(refreshed.open.map(r => r.reference)).toEqual(count ? ['0'] : []);
+    } finally { spy.mockRestore(); }
+  });
+
   it('reports incompleteness if a single timestamp exceeds the store limit', async () => {
     for (let i = 0; i < 10_001; i++) await putRequest(String(i), at(1), 'done');
     await putRequest('older', at(0), 'received');
