@@ -12,19 +12,31 @@ const ITEMS = { elements: [{ id: 'ITEMSODA0001', name: 'Soda', price: 1000, pric
 let plan = 'VIP';
 let calls: ReturnType<typeof fakeClover>;
 let customers: any[] = [];
+let atomicTotal: number | null;
+let readOrder: () => Response;
+let breakAfterCreation: 'customer' | 'lookup' | 'fee' | undefined;
+const interrupted = () => new Response(new ReadableStream({
+  start(controller) { controller.error(new Error('interrupted')); },
+}));
 
 beforeEach(async () => {
   plan = 'VIP';
   customers = [];
+  breakAfterCreation = undefined;
+  atomicTotal = 920;
+  readOrder = () => json({ id: 'ORDER0000001', total: 1012 });
   calls = fakeClover([(u, init) => {
     const p = u.pathname;
     if (p.endsWith('/billing_info')) return { status: 'ACTIVE', appSubscription: { name: plan } };
     if (p.endsWith('/items')) return ITEMS;
     if (p.endsWith('/categories')) return { elements: [{ id: 'CATMAIN00001', name: 'Menu', sortOrder: 1 }] };
-    if (p.endsWith('/atomic_order/orders')) return { id: 'ORDER0000001', total: 920 };
+    if (p.endsWith('/atomic_order/orders')) return { id: 'ORDER0000001', total: atomicTotal };
+    if (breakAfterCreation === 'customer' && p.endsWith('/orders/ORDER0000001') && init?.method === 'POST') return interrupted();
+    if (breakAfterCreation === 'lookup' && p.endsWith('/default_service_charge')) return interrupted();
+    if (breakAfterCreation === 'fee' && p.endsWith('/service_charge')) return interrupted();
     if (p.endsWith('/default_service_charge')) return { id: 'SC0000000001', name: 'Service', percentageDecimal: 100000, enabled: true };
     if (p.endsWith('/service_charge')) return { id: 'SC0000000001' };
-    if (/\/orders\/ORDER0000001$/.test(p)) return init?.method === 'POST' ? { id: 'ORDER0000001' } : { id: 'ORDER0000001', total: 1012 };
+    if (/\/orders\/ORDER0000001$/.test(p)) return init?.method === 'POST' ? { id: 'ORDER0000001' } : readOrder();
     if (p.endsWith('/customers') && (init?.method ?? 'GET') === 'GET') {
       const f = u.searchParams.get('filter') ?? '';
       return { elements: customers.filter((c) => `phoneNumber=${c.phoneNumbers.elements[0].phoneNumber}` === f) };
@@ -66,6 +78,79 @@ describe('customers (Premium)', () => {
 });
 
 describe('discount and service charge (Premium)', () => {
+  it.each([
+    [1500, 2.3, 35],
+    [1000, 16.15, 162],
+    [1250, 2.28, 29],
+    [1249, 2.28, 28],
+    [1251, 2.28, 29],
+    [100000, 1.234, 1234],
+    [101, 100, 101],
+  ])('rounds the discount on %i cents at %s percent to %i cents', (subtotal, percent, amountCents) => {
+    expect(readAdjustments({ discount: { percent } }, subtotal))
+      .toMatchObject({ ok: true, adj: { discount: { amountCents } } });
+  });
+
+  it('sends the rounded cents once and returns the same discount on the sale', async () => {
+    const res = await orderPOST(post('/api/register/orders', await device(), {
+      lines: [{ itemId: 'ITEMSODA0001', quantity: 1 }], discount: { percent: 16.15 },
+    }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ orderId: 'ORDER0000001', discountCents: 162 });
+    const orders = calls.filter(c => c.path.endsWith('/atomic_order/orders'));
+    expect(orders).toHaveLength(1);
+    expect(orders[0].body.orderCart.discounts).toEqual([{ name: 'Rabais C4ISSE', amount: -162 }]);
+  });
+
+  it.each([
+    { reason: 'network outage', read: () => { throw new Error('offline'); } },
+    { reason: 'interrupted response', read: interrupted },
+    { reason: 'HTTP error', read: () => json({}, 503) },
+    { reason: 'missing total', read: () => json({ id: 'ORDER0000001' }) },
+    { reason: 'null total', read: () => json({ total: null }) },
+    { reason: 'blank total', read: () => json({ total: '  ' }) },
+    { reason: 'fractional cent', read: () => json({ total: 1012.5 }) },
+  ])('keeps a single order with an unconfirmed total after a service charge ($reason)', async ({ read }) => {
+    readOrder = read;
+    const res = await orderPOST(post('/api/register/orders', await device(), {
+      lines: [{ itemId: 'ITEMSODA0001', quantity: 1 }], serviceCharge: true,
+    }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      orderId: 'ORDER0000001', totalCents: null, warnings: [expect.stringMatching(/total.*Clover/i)],
+    });
+    expect(calls.filter(c => c.path.endsWith('/atomic_order/orders'))).toHaveLength(1);
+    expect(calls.filter(c => c.path.endsWith('/service_charge'))).toHaveLength(1);
+  });
+
+  it.each(['customer', 'lookup', 'fee'] as const)('retains the order when the %s response is interrupted', async step => {
+    breakAfterCreation = step;
+    const response = await orderPOST(post('/api/register/orders', await device(), {
+      lines: [{ itemId: 'ITEMSODA0001', quantity: 1 }], serviceCharge: true, customerId: 'CUST00000001',
+    }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      orderId: 'ORDER0000001', totalCents: 1012,
+      warnings: [expect.stringMatching(step === 'customer' ? /customer/i : /service charge/i)],
+    });
+    expect(calls.filter(c => c.path.endsWith('/atomic_order/orders'))).toHaveLength(1);
+    expect(calls.filter(c => c.path.endsWith('/service_charge'))).toHaveLength(step === 'lookup' ? 0 : 1);
+  });
+
+  it.each([0, '1012'])('accepts a confirmed total of %s cents after the service charge', async total => {
+    readOrder = () => json({ id: 'ORDER0000001', total });
+    const r = await createRegisterOrder(MID, [{ itemId: 'ITEMSODA0001', quantity: 1 }],
+      { discount: null, serviceCharge: true, customerId: null });
+    expect(r).toMatchObject({ ok: true, orderId: 'ORDER0000001', totalCents: Number(total), warnings: [] });
+  });
+
+  it.each([null, 0])('preserves an initial total of %s on a discount-only order', async total => {
+    atomicTotal = total;
+    const r = await createRegisterOrder(MID, [{ itemId: 'ITEMSODA0001', quantity: 1 }],
+      { discount: { name: 'Rabais', amountCents: 1000, percent: 100 }, serviceCharge: false, customerId: null });
+    expect(r).toMatchObject({ ok: true, orderId: 'ORDER0000001', totalCents: total });
+  });
+
   it('checks the discount against the subtotal', () => {
     expect(readAdjustments({ discount: { percent: 10 } }, 2000)).toMatchObject({ ok: true, adj: { discount: { amountCents: 200, percent: 10 } } });
     expect(readAdjustments({ discount: { amountCents: 2500 } }, 2000)).toMatchObject({ ok: false });
@@ -123,6 +208,3 @@ describe('manager PIN (VIP)', () => {
     expect(JSON.stringify(log)).not.toContain('4826');
   });
 });
-
-// keep the helper import used
-void json;
