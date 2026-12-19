@@ -86,7 +86,13 @@ export function readAdjustments(b: Record<string, any>, subtotalCents: number): 
     if (d.percent != null) {
       const p = Number(d.percent);
       if (!Number.isFinite(p) || p <= 0 || p > 100) return { ok: false, error: 'percent must be between 0 and 100' };
-      discount = { name, percent: Math.round(p * 100) / 100, amountCents: Math.round((subtotalCents * p) / 100) };
+      // Integer basis points keep half-cent ties exact. Preserve finer input rates for the calculation.
+      const basisPoints = Math.round(p * 100);
+      const percent = basisPoints / 100;
+      const amountCents = p === percent
+        ? Math.round((subtotalCents * basisPoints) / 10_000)
+        : Math.round((subtotalCents * p) / 100);
+      discount = { name, percent, amountCents };
     } else {
       const a = Number(d.amountCents);
       if (!Number.isInteger(a) || a <= 0) return { ok: false, error: 'amountCents must be a positive whole number of cents' };
@@ -104,6 +110,11 @@ export const hasPremiumExtras = (a: Adjustments) => !!a.discount || a.serviceCha
 /** Discount as a share of the subtotal, in % (for the manager-PIN rule). */
 export const discountPct = (a: Adjustments, subtotalCents: number) => (!a.discount || subtotalCents <= 0 ? 0 : (a.discount.amountCents / subtotalCents) * 100);
 
+function orderTotalCents(value: unknown): number | null {
+  const cents = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  return typeof cents === 'number' && Number.isSafeInteger(cents) && cents >= 0 ? cents : null;
+}
+
 /**
  * The Clover order of a sale with its extras: the atomic order carries the discount (negative amount); then the
  * customer is attached and the merchant's default service charge is applied. If a follow-up step fails, the order
@@ -120,24 +131,35 @@ export async function createRegisterOrder(merchantId: string, lines: CartLine[],
   const r = await cloverPost<any>(merchantId, mpath(merchantId, '/atomic_order/orders'), { orderCart });
   if (!r.ok || !r.json?.id) return { ok: false, error: r.error ?? 'Clover did not return an order id.' };
   const orderId = String(r.json.id);
+  // Once the order ID is known, even a broken response body must preserve it.
+  // Never infer failure of a write from an interrupted acknowledgement.
   const warnings: string[] = [];
   if (adj.customerId) {
-    const c = await cloverPost(merchantId, mpath(merchantId, `/orders/${encodeURIComponent(orderId)}`), { customers: [{ id: adj.customerId }] });
-    if (!c.ok) warnings.push(`customer not attached: ${c.error ?? c.status}`);
+    const c = await cloverPost(merchantId, mpath(merchantId, `/orders/${encodeURIComponent(orderId)}`), {
+      customers: [{ id: adj.customerId }],
+    }).catch(() => null);
+    if (!c?.ok) warnings.push('Customer attachment unconfirmed. Check the existing order in Clover.');
   }
   if (adj.serviceCharge) {
-    const sc = await cloverGet<any>(merchantId, mpath(merchantId, '/default_service_charge'));
-    if (!sc.ok || !sc.json?.id || sc.json.enabled === false) warnings.push('no service charge is set up in Clover (Setup → Service charge)');
+    const sc = await cloverGet(merchantId, mpath(merchantId, '/default_service_charge')).catch(() => null);
+    if (!sc?.ok) warnings.push('Could not read the default service charge. No charge requested.');
+    else if (!sc.json?.id || sc.json.enabled === false) warnings.push('no service charge is set up in Clover (Setup → Service charge)');
     else {
-      const a = await cloverPost(merchantId, mpath(merchantId, `/orders/${encodeURIComponent(orderId)}/service_charge`), { id: sc.json.id, name: sc.json.name, percentageDecimal: sc.json.percentageDecimal });
-      if (!a.ok) warnings.push(`service charge not applied: ${a.error ?? a.status}`);
+      const a = await cloverPost(merchantId, mpath(merchantId, `/orders/${encodeURIComponent(orderId)}/service_charge`), {
+        id: sc.json.id, name: sc.json.name, percentageDecimal: sc.json.percentageDecimal,
+      }).catch(() => null);
+      if (!a?.ok) warnings.push('Service charge unconfirmed. Check the existing order in Clover.');
     }
   }
-  let totalCents: number | null = Number.isFinite(Number(r.json.total)) ? Number(r.json.total) : null;
+  let totalCents = orderTotalCents(r.json.total);
   if (adj.customerId || adj.serviceCharge) {
-    const fresh = await cloverGet<any>(merchantId, mpath(merchantId, `/orders/${encodeURIComponent(orderId)}`));
-    if (fresh.ok && Number.isFinite(Number(fresh.json?.total))) totalCents = Number(fresh.json.total);
+    // The order already exists, even if the response body is interrupted during the final read.
+    const fresh = await cloverGet(merchantId, mpath(merchantId, `/orders/${encodeURIComponent(orderId)}`)).catch(() => null);
+    const confirmed = fresh?.ok ? orderTotalCents(fresh.json?.total) : null;
+    // A pre-charge amount is never a reliable fallback after requesting a service charge.
+    if (confirmed !== null || adj.serviceCharge) totalCents = confirmed;
   }
+  if (totalCents === null) warnings.push('Order total unconfirmed. Verify the existing order in Clover before taking payment.');
   return { ok: true, orderId, totalCents, warnings };
 }
 
