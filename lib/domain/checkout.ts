@@ -129,7 +129,7 @@ export async function createRegisterOrder(merchantId: string, lines: CartLine[],
   const orderCart: Record<string, unknown> = { lineItems, title: 'C4ISSE', ...(opts.note ? { note: opts.note.slice(0, 255) } : {}) };
   if (adj.discount) orderCart.discounts = [{ name: adj.discount.name, amount: -adj.discount.amountCents }];
   const r = await cloverPost<any>(merchantId, mpath(merchantId, '/atomic_order/orders'), { orderCart });
-  if (!r.ok || !r.json?.id) return { ok: false, error: r.error ?? 'Clover did not return an order id.' };
+  if (!r.ok || typeof r.json?.id !== 'string' || !r.json.id.trim()) return { ok: false, error: r.error ?? 'Clover did not return an order id.' };
   const orderId = String(r.json.id);
   // Once the order ID is known, even a broken response body must preserve it.
   // Never infer failure of a write from an interrupted acknowledgement.
