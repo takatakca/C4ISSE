@@ -140,6 +140,8 @@ se fait dans les 9 dépôts à la fois, sur le oui de Matt.
 d'inscriptions) · fermer une demande : `PATCH` `{ "reference": "L25-…", "note": "…" }` · effacer toutes les données
 d'un commerçant après une demande vérifiée : `PATCH` `{ "purgeMerchant": "<identifiant Clover>" }`.
 
+Le bureau affiche d’abord les 500 demandes ouvertes dont l’échéance est la plus proche et les 50 dernières demandes traitées, classées par date de réception. Si `openTruncated` vaut `true`, `openCount` indique combien de demandes ouvertes ont été lues. Traiter les premières et consulter de nouveau la file. Si `requestsIncomplete` vaut `true`, refaire la lecture et vérifier le décompte en base avant de conclure que la file est vide. Le compteur `signupCount` porte sur toutes les inscriptions. La liste nominative reste sur demande explicite et se limite à 10 000 entrées. Le champ `signupsTruncated` signale une liste partielle.
+
 ## 8. Liste de mise en production du 12 décembre 2026
 
 Le 12 décembre, Google Public DNS (A, AAAA, CNAME) et Cloudflare (A) ont répondu NXDOMAIN pour `c4isse.on2go.ca`. Les huit pages et la route de santé ont renvoyé HTTP 503 via le proxy. L’application publique reste à vérifier. Cocher chaque étape avec la date, la version et une preuve dépourvue de données personnelles et de valeurs secrètes.
@@ -192,8 +194,25 @@ node -e '
 - [ ] Configurer `https://c4isse.on2go.ca/api/clover/webhooks` pour O, P, I et A. Valider le code dans le portail et le paramètre d’authentification sécurisé. Sur une installation autorisée, confirmer le retour connecté à `/app`, l’identité, le rôle, le forfait et la réception des événements attendus. Contrôler le traitement unique des doublons.
 - [ ] **Matt et équipe comptoir** identifient le terminal et les périphériques. Construire et installer l’application Android de caisse sur le matériel agréé. Vérifier le panier et les modificateurs, les photos Premium, le client, le rabais, les frais et le NIP VIP. Valider le règlement autorisé, l’impression, le tiroir, le rapprochement du rapport du jour et l’écran client. Conserver les preuves expurgées. Clore uniquement après validation en production.
 
+## 9. Reprise de la caisse — 20 décembre 2026
 
-## 9. Reprise et état vérifié — 13 décembre 2026
+**Production non certifiée.** Le 20 décembre à 09 h 38 min 23 s HNE, la lecture de [la santé publique](https://c4isse.on2go.ca/api/health) a renvoyé HTTP 503 en 4,045 s depuis le point de contrôle. Le relais a signalé une erreur de connexion en amont. Aucun SHA applicatif n’a été reçu. Cette observation ne permet pas de conclure à une panne générale.
+
+### Base de travail
+
+- La [PR nº 7](https://github.com/takatakca/C4ISSE/pull/7) est fermée sans fusion directe. La [nº 8](https://github.com/takatakca/C4ISSE/pull/8) est fusionnée. La [nº 12](https://github.com/takatakca/C4ISSE/pull/12) a repris le travail de la nº 7 sur la base actualisée. Le commit de référence de `main` est `8dec1ca98118d724f90e5e7269a189aa4ecba36e`. Ne pas réappliquer les anciens brouillons.
+- Le manifeste de cette révision indique Next.js 16.5.1. Cela ne prouve pas la version servie.
+- Aucun workflow sous `.github/workflows/` sur cette base ou sur la tête initiale de la nº 5. Aucun statut ni contrôle distant publié sur ces deux SHA. Pour reproduire les contrôles dans une copie isolée sans configuration de production, exécuter `npm ci`, `npm run typecheck`, `npm test` et `npm run build`. Conserver séparément les résultats locaux et les preuves de CI.
+
+### Prochain contrôle opérateur
+
+1. Refaire la lecture publique depuis un accès indépendant et consigner l’heure, le statut et le temps de réponse. Si le 503 persiste, rapprocher les observations des journaux de routage et de disponibilité de l’origine.
+2. En cas de réponse 200, vérifier l’identité C4ISSE, la disponibilité PostgreSQL et le SHA exact de la révision attendue. Suspendre la certification si la révision est absente ou différente.
+3. Reprendre les validations non cochées de la section 8 avec Matt. Les preuves de sauvegarde et de restauration, les autorisations Clover et les essais physiques demeurent distincts du contrôle HTTP.
+
+### Archive du 13 décembre 2026
+
+Les indications suivantes reflètent la situation du 13 décembre. Les décisions sur les PR et la version Next.js indiquées dans cette archive sont remplacées par la base de travail ci-dessus.
 
 - **Source GitHub** : `main` reste à `a111fbde67a4c3895dbc6e6382dea3a5140e5b62`. La PR nº 6 est fusionnée. La PR nº 7 (`459c08cfffb2f370b3774a3f2387b62f3c271711`) est ouverte en brouillon sur `main`; la PR nº 8 (`c09dc49375ff4caa525da17aa76113da060b7ac3`) est ouverte en brouillon sur la nº 7. Examiner la nº 7 en premier; après son intégration autorisée, contrôler la base de la nº 8 et rejouer ses tests.
 - **CI distant** : aucun dossier `.github/workflows` n'est présent dans le dépôt au contrôle; les requêtes Actions récentes sont vides et les deux têtes ne publient aucun check-run ni statut de commit. Les résultats locaux documentés dans le journal Drive sont 133/133 tests sur la combinaison nº 7 + nº 8, TypeScript et builds locaux réussis. Ils ne remplacent pas une CI distante ni une recette de production.
@@ -202,4 +221,3 @@ node -e '
 - **Concurrence** : l'application native « Register by Clover » est l'alternative immédiate dans le même écosystème; la fiche publique la décrit comme gratuite et centrale pour commandes et paiements. C4ISSE doit se différencier par le registre illustré/Picture Register, le rapport journalier, le tiroir VIP et son rôle d'extension du registre Clover, non de remplacement.
 - **Portes restantes** : décision de Matt sur les PR nº 7 et nº 8 et sur la mise à niveau coordonnée Next.js 16.5.1 des neuf applications; accès autorisé et configuration de la ressource Coolify; DNS et certificat; variables sécurisées et PostgreSQL privé avec sauvegarde/restauration; deux exécutions cron consécutives; décision Clover, OAuth, webhooks et permissions; validation de l'offre, de la confidentialité et de l'hébergement; application Android et acceptation sur les terminaux physiques.
 - **Limites de cette reprise** : aucune fusion sur `main`, livraison, modification DNS, connexion Coolify, lecture ou saisie de secrets, code Clover, transaction réelle, réinitialisation, déconnexion, achat ou courriel/envoi externe. Seules les notes de suivi sont mises à jour.
-
