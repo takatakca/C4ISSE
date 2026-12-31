@@ -49,7 +49,7 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals());
 
 const device = async () => `Bearer ${(await createDeviceKey(MID, 'Comptoir', 'register')).key}`;
-const post = (url: string, key: string, body: unknown) => new Request(`https://app.example.ca${url}`, { method: 'POST', headers: { authorization: key, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const post = (url: string, key: string, body: unknown) => new Request(`https://app.example.ca${url}`, { method: 'POST', headers: { authorization: key, 'content-type': 'application/json' }, body: JSON.stringify(url === '/api/register/orders' ? { attemptId: crypto.randomUUID(), ...body as object } : body) });
 
 describe('customers (Premium)', () => {
   it('finds a customer whatever the phone format typed in Clover', async () => {
@@ -195,7 +195,7 @@ describe('manager PIN (VIP)', () => {
     expect(await needsManagerPin(MID, 10)).toBe(false);
     expect(await needsManagerPin(MID, 20)).toBe(true);
     const key = await device();
-    const sale = { lines: [{ itemId: 'ITEMSODA0001', quantity: 1 }], discount: { percent: 20 } };
+    const sale = { attemptId: crypto.randomUUID(), lines: [{ itemId: 'ITEMSODA0001', quantity: 1 }], discount: { percent: 20 } };
     const refused = await orderPOST(post('/api/register/orders', key, sale));
     expect(refused.status).toBe(403);
     expect(await refused.json()).toMatchObject({ needManagerPin: true });
